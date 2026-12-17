@@ -67,7 +67,7 @@ node frame-review/cli.mjs reopen  <動画> <id>                      # 未解決
 
 ## コメントのデータ
 
-`review-comments/<動画のパスを _ でつないだ名前>.json`
+`review-comments/<動画のパスを _ でつないだ名前>-<パスのハッシュ>.json`（日本語のフォルダ名でも重なりません）
 
 ```json
 {
@@ -80,7 +80,7 @@ node frame-review/cli.mjs reopen  <動画> <id>                      # 未解決
       "x": 0.62, "y": 0.40,
       "text": "こいつなんで喋らないの？",
       "status": "resolved",
-      "image": "review-comments/frames/out_cat-01.mp4-a1b2c3.png",
+      "image": "review-comments/frames/out_cat-01.mp4-1f2e3d4c-a1b2c3.png",
       "note": "右の猫にセリフを付けた。検査にも追加",
       "created_at": "...", "resolved_at": "..."
     }

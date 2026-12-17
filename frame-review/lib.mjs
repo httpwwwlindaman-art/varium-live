@@ -27,8 +27,12 @@ export function config(args = {}) {
   return { root, store, frames: path.join(store, "frames") };
 }
 
+// 動画のパスからファイル名をつくる。日本語のフォルダ名が "_" になっても重ならないように、パスのハッシュを付ける
 export function slug(rel) {
-  return rel.replace(/\\/g, "/").replace(/[^\w.-]+/g, "_");
+  const norm = rel.replace(/\\/g, "/");
+  const readable = norm.replace(/[^\w.-]+/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "").slice(-60);
+  const hash = crypto.createHash("sha1").update(norm).digest("hex").slice(0, 8);
+  return `${readable}-${hash}`;
 }
 
 export function findVideos(cfg, maxDepth = 8) {
