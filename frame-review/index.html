@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>動画の検品</title>
+<style>
+  :root {
+    --bg: #15151b; --panel: #1e1e27; --line: #2e2e3a; --text: #e9e8f0; --muted: #9a98ab;
+    --accent: #ff5a7a; --ok: #4fc38a; --warn: #e6b450;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 15px; margin: 0; }
+  header .grow { flex: 1; }
+  header .total { color: var(--muted); }
+  button { background: #2c2c3a; color: var(--text); border: 1px solid #3c3c4c; border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
+  button:hover { background: #36364a; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .layout { flex: 1; display: grid; grid-template-columns: 260px 1fr 340px; min-height: 0; }
+  aside, section.comments { overflow: auto; border-right: 1px solid var(--line); }
+  section.comments { border-right: 0; border-left: 1px solid var(--line); padding: 8px; }
+  .filter { padding: 8px 10px; color: var(--muted); border-bottom: 1px solid var(--line); display: flex; gap: 6px; align-items: center; }
+  .vid { padding: 8px 10px; border-bottom: 1px solid var(--line); cursor: pointer; word-break: break-all; display: flex; gap: 8px; align-items: flex-start; }
+  .vid:hover { background: #23232e; }
+  .vid.active { background: #2a2a38; box-shadow: inset 3px 0 var(--accent); }
+  .vid .name { flex: 1; }
+  .badge { font-size: 12px; border-radius: 10px; padding: 0 7px; background: var(--accent); color: #fff; white-space: nowrap; }
+  .badge.zero { background: #3a3a48; color: var(--muted); }
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 10px; gap: 8px; }
+  .stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  .frame { position: relative; display: inline-block; max-width: 100%; max-height: 100%; line-height: 0; }
+  video { max-width: 100%; max-height: calc(100vh - 190px); background: #000; display: block; cursor: crosshair; }
+  .marker { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; border: 3px solid var(--accent); background: rgba(255,90,122,.25); color: #fff; font: bold 12px/20px system-ui; text-align: center; pointer-events: auto; cursor: pointer; }
+  .marker.near { opacity: .45; }
+  .marker.done { border-color: var(--ok); background: rgba(79,195,138,.25); }
+  .composer { position: absolute; z-index: 5; width: 280px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px; line-height: 1.5; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  .composer textarea { width: 100%; height: 84px; resize: vertical; background: #121218; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px; font: inherit; }
+  .composer .row { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; align-items: center; }
+  .composer .hint { flex: 1; color: var(--muted); font-size: 12px; }
+  .controls { display: flex; align-items: center; gap: 8px; }
+  .controls .time { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 190px; }
+  .seek { position: relative; flex: 1; height: 24px; }
+  .seek input { width: 100%; margin: 0; position: absolute; top: 4px; }
+  .tick { position: absolute; top: 0; width: 3px; height: 8px; margin-left: -1px; background: var(--accent); border-radius: 2px; cursor: pointer; }
+  .tick.done { background: var(--ok); }
+  .controls input[type=number] { width: 56px; background: #121218; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; }
+  .help { color: var(--muted); font-size: 12px; }
+  .c { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 8px; background: var(--panel); cursor: pointer; }
+  .c.current { border-color: var(--accent); }
+  .c .head { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; }
+  .c .num { background: var(--accent); color: #fff; border-radius: 10px; padding: 0 7px; font-weight: bold; }
+  .c.resolved .num, .c.wontfix .num { background: var(--ok); }
+  .c .st { margin-left: auto; }
+  .c .st.open { color: var(--accent); } .c .st.resolved { color: var(--ok); } .c .st.wontfix { color: var(--warn); }
+  .c .text { white-space: pre-wrap; margin: 4px 0; }
+  .c .note { white-space: pre-wrap; font-size: 13px; color: #bfe9d2; background: rgba(79,195,138,.08); border-left: 3px solid var(--ok); padding: 4px 6px; border-radius: 4px; }
+  .c.wontfix .note { color: #f1dca8; border-color: var(--warn); background: rgba(230,180,80,.08); }
+  .c .acts { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .c .acts button { font-size: 12px; padding: 2px 8px; }
+  .c img { width: 100%; border-radius: 4px; margin-top: 6px; display: none; }
+  .c.current img { display: block; }
+  .empty { color: var(--muted); padding: 16px; text-align: center; }
+  .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ok); color: #062; padding: 6px 14px; border-radius: 8px; font-weight: bold; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎬 動画の検品</h1>
+  <span class="total" id="total"></span>
+  <span class="grow"></span>
+  <button class="primary" id="copy" title="未解決コメントのある動画の一覧を、Claude Code に貼る形でコピー">コメントした動画をコピー</button>
+</header>
+<div class="layout">
+  <aside>
+    <label class="filter"><input type="checkbox" id="onlyOpen"> 未解決がある動画だけ</label>
+    <div id="videos"></div>
+  </aside>
+  <main>
+    <div class="stage">
+      <div class="frame" id="frame">
+        <video id="video" preload="auto" playsinline></video>
+        <div id="markers"></div>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="play">▶</button>
+      <div class="seek"><input type="range" id="seek" min="0" max="1000" value="0"><div id="ticks"></div></div>
+      <span class="time" id="time">--</span>
+      <label class="help">fps <input type="number" id="fps" min="1" max="240" step="1" value="30"></label>
+    </div>
+    <div class="help">止めたコマをクリック → その位置にコメント ／ Space 再生・停止 ／ ← → 1コマ ／ Shift+← → 1秒 ／ Ctrl+Enter で保存</div>
+  </main>
+  <section class="comments" id="comments"><div class="empty">左から動画を選んでね</div></section>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const video = $("video"), frameEl = $("frame");
+  const STATUS = { open: "未解決", resolved: "解決済み", wontfix: "直さない" };
+  let videos = [], current = null, doc = null, composer = null, selected = null, storeDir = "review-comments";
+
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fps = () => Math.max(1, Number($("fps").value) || 30);
+  const frameOf = (t) => Math.floor(t * fps() + 1e-6);
+  const fmt = (t) => { const m = Math.floor(t / 60); return `${String(m).padStart(2, "0")}:${(t - m * 60).toFixed(2).padStart(5, "0")}`; };
+
+  async function api(url, body) {
+    const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    return j;
+  }
+
+  function toast(msg) {
+    const t = $("toast");
+    t.textContent = msg; t.style.display = "block";
+    clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.style.display = "none"), 1800);
+  }
+
+  async function loadVideos() {
+    const j = await api("/api/videos");
+    videos = j.videos; storeDir = j.store;
+    renderVideos();
+  }
+
+  function renderVideos() {
+    const only = $("onlyOpen").checked;
+    const list = videos.filter((v) => !only || v.open > 0);
+    const open = videos.reduce((n, v) => n + v.open, 0);
+    $("total").textContent = `動画 ${videos.length} 本 ・ 未解決 ${open} 件`;
+    $("videos").innerHTML = list.length ? list.map((v) => `
+      <div class="vid ${v.path === current ? "active" : ""}" data-path="${esc(v.path)}">
+        <span class="name">${esc(v.path)}</span>
+        <span class="badge ${v.open ? "" : "zero"}">${v.open}${v.total ? "/" + v.total : ""}</span>
+      </div>`).join("") : `<div class="empty">動画が見つからないよ</div>`;
+  }
+
+  $("videos").addEventListener("click", (e) => {
+    const el = e.target.closest(".vid");
+    if (el) openVideo(el.dataset.path);
+  });
+  $("onlyOpen").addEventListener("change", renderVideos);
+
+  async function openVideo(path) {
+    closeComposer();
+    current = path; selected = null;
+    try { localStorage.setItem("frame-review:last", path); } catch {}
+    doc = await api("/api/comments?video=" + encodeURIComponent(path));
+    $("fps").value = doc.fps || 30;
+    video.src = "/media?path=" + encodeURIComponent(path);
+    renderVideos(); renderComments(); renderMarkers();
+  }
+
+  async function refreshDoc() {
+    if (!current || composer) return;
+    const d = await api("/api/comments?video=" + encodeURIComponent(current));
+    if (JSON.stringify(d) !== JSON.stringify(doc)) { doc = d; renderComments(); renderMarkers(); }
+  }
+
+  // ---- コメント一覧 ----
+  function renderComments() {
+    if (!doc) return;
+    const cs = doc.comments;
+    $("comments").innerHTML = cs.length ? cs.map((c, i) => `
+      <div class="c ${c.status} ${c.id === selected ? "current" : ""}" data-id="${c.id}">
+        <div class="head"><span class="num">${i + 1}</span><span>${fmt(c.time)} ・ ${frameOf(c.time)}コマ目</span><span>#${c.id}</span><span class="st ${c.status}">${STATUS[c.status] || c.status}</span></div>
+        <div class="text">${esc(c.text)}</div>
+        ${c.note ? `<div class="note">${esc(c.note)}</div>` : ""}
+        ${c.image ? `<img src="/frames/${encodeURIComponent(c.image.split("/").pop())}" alt="">` : ""}
+        <div class="acts">
+          ${c.status === "open"
+            ? `<button data-act="resolve">解決にする</button><button data-act="wontfix">直さない</button>`
+            : `<button data-act="reopen">未解決に戻す</button>`}
+          <button data-act="delete">削除</button>
+        </div>
+      </div>`).join("") : `<div class="empty">まだコメントはないよ。<br>止めたコマをクリックしてね</div>`;
+    renderTicks();
+  }
+
+  $("comments").addEventListener("click", async (e) => {
+    const card = e.target.closest(".c");
+    if (!card) return;
+    const id = card.dataset.id, act = e.target.dataset && e.target.dataset.act;
+    if (!act) { const c = doc.comments.find((x) => x.id === id); selected = id; seekTo(c.time); renderComments(); return; }
+    let note = null;
+    if (act === "resolve" || act === "wontfix") {
+      note = prompt(act === "resolve" ? "直した内容をメモしてね" : "直さない理由をメモしてね");
+      if (!note || !note.trim()) return;
+    }
+    if (act === "delete" && !confirm("このコメントを削除する？")) return;
+    doc = await api("/api/update", { video: current, id, action: act, note });
+    renderComments(); renderMarkers(); loadVideos();
+  });
+
+  // ---- 動画の上のしるし ----
+  function renderMarkers() {
+    if (!doc) { $("markers").innerHTML = ""; return; }
+    const t = video.currentTime, f = frameOf(t), win = 0.5;
+    $("markers").innerHTML = doc.comments.map((c, i) => {
+      const dist = Math.abs(c.time - t);
+      if (dist > win) return "";
+      const same = frameOf(c.time) === f;
+      return `<div class="marker ${same ? "" : "near"} ${c.status !== "open" ? "done" : ""}" data-id="${c.id}" title="${esc(c.text)}"
+        style="left:${c.x * 100}%;top:${c.y * 100}%">${i + 1}</div>`;
+    }).join("");
+  }
+  $("markers").addEventListener("click", (e) => {
+    const m = e.target.closest(".marker");
+    if (!m) return;
+    e.stopPropagation();
+    selected = m.dataset.id;
+    renderComments();
+    const card = document.querySelector(`.c[data-id="${selected}"]`);
+    if (card) card.scrollIntoView({ block: "nearest" });
+  });
+
+  function renderTicks() {
+    const d = video.duration;
+    if (!doc || !isFinite(d) || !d) { $("ticks").innerHTML = ""; return; }
+    $("ticks").innerHTML = doc.comments.map((c) =>
+      `<div class="tick ${c.status !== "open" ? "done" : ""}" data-t="${c.time}" style="left:${(c.time / d) * 100}%" title="${esc(c.text)}"></div>`).join("");
+  }
+  $("ticks").addEventListener("click", (e) => { const t = e.target.dataset.t; if (t) seekTo(Number(t)); });
+
+  // ---- 再生・コマ送り ----
+  function seekTo(t) {
+    video.pause();
+    video.currentTime = Math.max(0, Math.min(video.duration || 0, t));
+  }
+  function step(frames) {
+    const f = frameOf(video.currentTime) + frames;
+    seekTo((f + 0.5) / fps()); // コマの真ん中に合わせると、ブラウザごとのずれが出にくい
+  }
+  function updateTime() {
+    const d = video.duration || 0;
+    $("time").textContent = `${fmt(video.currentTime)} / ${fmt(d)} ・ ${frameOf(video.currentTime)}コマ目`;
+    if (d && document.activeElement !== $("seek")) $("seek").value = Math.round((video.currentTime / d) * 1000);
+    $("play").textContent = video.paused ? "▶" : "❚❚";
+    renderMarkers();
+  }
+  ["timeupdate", "seeked", "play", "pause", "loadedmetadata"].forEach((ev) => video.addEventListener(ev, updateTime));
+  video.addEventListener("loadedmetadata", renderTicks);
+  // 再生中もしるしが追えるように
+  (function loop() { if (!video.paused) updateTime(); requestAnimationFrame(loop); })();
+
+  $("play").addEventListener("click", () => (video.paused ? video.play() : video.pause()));
+  $("seek").addEventListener("input", () => { if (video.duration) seekTo(($("seek").value / 1000) * video.duration); });
+  $("fps").addEventListener("change", async () => {
+    updateTime();
+    if (current) { doc = await api("/api/update", { video: current, fps: fps() }); renderComments(); }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.target.matches("textarea, input[type=number]")) return;
+    if (!current) return;
+    if (e.key === " ") { e.preventDefault(); video.paused ? video.play() : video.pause(); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); e.shiftKey ? seekTo(video.currentTime + 1) : step(1); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); e.shiftKey ? seekTo(video.currentTime - 1) : step(-1); }
+  });
+
+  // ---- コマをクリックしてコメント ----
+  video.addEventListener("click", (e) => {
+    if (!current) return;
+    if (!video.paused) { video.pause(); return; } // 再生中のクリックは止めるだけ
+    const r = video.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    openComposer(x, y);
+  });
+
+  function openComposer(x, y) {
+    closeComposer();
+    const time = video.currentTime;
+    const box = document.createElement("div");
+    box.className = "composer";
+    box.innerHTML = `<textarea placeholder="${fmt(time)}（${frameOf(time)}コマ目）のこの場所について"></textarea>
+      <div class="row"><span class="hint">Ctrl+Enter で保存</span><button data-k="cancel">やめる</button><button class="primary" data-k="save">保存</button></div>`;
+    // 枠からはみ出さない位置に置く
+    box.style.left = Math.min(x * 100, 60) + "%";
+    box.style.top = Math.min(y * 100 + 3, 70) + "%";
+    const dot = document.createElement("div");
+    dot.className = "marker"; dot.style.left = x * 100 + "%"; dot.style.top = y * 100 + "%"; dot.textContent = "+";
+    frameEl.append(dot, box);
+    composer = { box, dot, x, y, time };
+    const ta = box.querySelector("textarea");
+    ta.focus();
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeComposer();
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submit();
+    });
+    box.addEventListener("click", (e) => {
+      if (e.target.dataset.k === "cancel") closeComposer();
+      if (e.target.dataset.k === "save") submit();
+    });
+  }
+  function closeComposer() {
+    if (!composer) return;
+    composer.box.remove(); composer.dot.remove(); composer = null;
+  }
+
+  // 止めたコマを画像にして、コメントした位置に赤い丸を描く（Claude が画像を見て場所が分かるように）
+  function capture(x, y) {
+    const w = video.videoWidth, h = video.videoHeight;
+    if (!w || !h) return null;
+    const scale = Math.min(1, 1280 / Math.max(w, h));
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(w * scale); cv.height = Math.round(h * scale);
+    const g = cv.getContext("2d");
+    g.drawImage(video, 0, 0, cv.width, cv.height);
+    const rad = Math.max(14, Math.min(cv.width, cv.height) * 0.05);
+    g.lineWidth = Math.max(3, rad * 0.18);
+    g.strokeStyle = "#ff2d55";
+    g.beginPath(); g.arc(x * cv.width, y * cv.height, rad, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = "#ff2d55";
+    g.beginPath(); g.arc(x * cv.width, y * cv.height, g.lineWidth, 0, Math.PI * 2); g.fill();
+    try { return cv.toDataURL("image/png"); } catch { return null; }
+  }
+
+  async function submit() {
+    if (!composer) return;
+    const text = composer.box.querySelector("textarea").value.trim();
+    if (!text) return;
+    const { x, y, time } = composer;
+    const image = capture(x, y);
+    closeComposer();
+    doc = await api("/api/comments", { video: current, time, x, y, text, fps: fps(), image });
+    renderComments(); renderMarkers(); loadVideos();
+    toast("コメントしたよ");
+  }
+
+  // ---- Claude Code に貼る用のコピー ----
+  $("copy").addEventListener("click", async () => {
+    await loadVideos();
+    const open = videos.filter((v) => v.open > 0);
+    if (!open.length) { toast("未解決のコメントはないよ"); return; }
+    const store = storeDir === "review-comments" ? "" : ` --store ${storeDir}`;
+    const text = [
+      "動画の検品コメントを直してください。",
+      `node frame-review/cli.mjs todo${store} で未解決コメントを読み、画像（赤い丸がコメントした位置）を見て直してください。`,
+      `直したら node frame-review/cli.mjs resolve <動画> <id> --note "直した内容"${store} で解決済みに、直さないと判断したら wontfix で理由を残してください。`,
+      "同じ間違いを機械的に防げるなら、検査（check）も追加してください。",
+      "",
+      ...open.map((v) => `- ${v.path}（未解決 ${v.open} 件）`),
+    ].join("\n");
+    try { await navigator.clipboard.writeText(text); }
+    catch { const ta = document.createElement("textarea"); ta.value = text; document.body.append(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+    toast(`${open.length} 本ぶんコピーしたよ`);
+  });
+
+  // ---- 起動 ----
+  loadVideos().then(() => {
+    let last = null;
+    try { last = localStorage.getItem("frame-review:last"); } catch {}
+    const pick = videos.find((v) => v.path === last) || videos.find((v) => v.open) || videos[0];
+    if (pick) openVideo(pick.path);
+  });
+  // Claude Code が CLI で解決済みにしたら、画面にも出るように
+  setInterval(() => { if (!composer) { loadVideos().catch(() => {}); refreshDoc().catch(() => {}); } }, 4000);
+})();
+</script>
+</body>
+</html>
